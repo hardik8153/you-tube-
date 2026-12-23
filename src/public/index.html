@@ -1,0 +1,1587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>YouTube Shorts Analytics Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+  <script src="/socket.io/socket.io.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { font-family: 'Inter', sans-serif; }
+    .chart-container { position: relative; height: 300px; width: 100%; }
+    .metric-card { transition: transform 0.2s, box-shadow 0.2s; }
+    .metric-card:hover { transform: translateY(-2px); box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1); }
+    .tab-btn { transition: all 0.2s; }
+    .tab-btn.active { background: #3b82f6; color: white; }
+    .tab-btn:not(.active):hover { background: #e0e7ff; }
+    .video-row { transition: background-color 0.2s; }
+    .video-row:hover { background-color: #f8fafc; }
+    .viral-badge { background: linear-gradient(135deg, #f59e0b, #ef4444); }
+    .skeleton { animation: pulse 1.5s ease-in-out infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scrollbar-thin::-webkit-scrollbar-track { background: #f1f5f9; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    .toast { animation: slideIn 0.3s ease-out; }
+    @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+  <!-- Header -->
+  <header class="bg-white border-b border-gray-200 sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex items-center justify-between h-16">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 bg-gradient-to-br from-red-500 to-pink-600 rounded-xl flex items-center justify-center">
+            <svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M19.615 3.184c-3.604-.246-11.631-.245-15.23 0-3.897.266-4.356 2.62-4.385 8.816.029 6.185.484 8.549 4.385 8.816 3.6.245 11.626.246 15.23 0 3.897-.266 4.356-2.62 4.385-8.816-.029-6.185-.484-8.549-4.385-8.816zm-10.615 12.816v-8l8 3.993-8 4.007z"/></svg>
+          </div>
+          <div>
+            <h1 class="text-xl font-bold text-gray-900">Shorts Analytics</h1>
+            <p class="text-xs text-gray-500">YouTube Shorts Automation Dashboard</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-4">
+          <div class="flex items-center gap-2 px-3 py-1 rounded-full text-sm" id="connectionStatus">
+            <span class="w-2 h-2 rounded-full bg-gray-400" id="statusDot"></span>
+            <span id="statusText">Connecting...</span>
+          </div>
+          <button onclick="refreshAllData()" class="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition flex items-center gap-2" id="refreshBtn">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            Refresh
+          </button>
+        </div>
+      </div>
+    </div>
+    
+    <!-- Tab Navigation -->
+    <nav class="flex gap-1 pb-4 border-b border-gray-200 flex-wrap" id="tabNav">
+      <button class="tab-btn px-4 py-2 rounded-lg text-sm font-medium active" data-tab="overview">Overview</button>
+      <button class="tab-btn px-4 py-2 rounded-lg text-sm font-medium" data-tab="viral">Viral Analysis</button>
+      <button class="tab-btn px-4 py-2 rounded-lg text-sm font-medium" data-tab="trending">Trending Topics</button>
+      <button class="tab-btn px-4 py-2 rounded-lg text-sm font-medium" data-tab="videos">All Videos (YouTube)</button>
+      <button class="tab-btn px-4 py-2 rounded-lg text-sm font-medium" data-tab="generated">Generated Videos</button>
+      <button class="tab-btn px-4 py-2 rounded-lg text-sm font-medium" data-tab="abtest">A/B Insights</button>
+      <button class="tab-btn px-4 py-2 rounded-lg text-sm font-medium" data-tab="create">Create Videos</button>
+    </nav>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+    <!-- Toast Container -->
+    <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2"></div>
+
+    <!-- Overview Tab -->
+    <section id="tab-overview" class="tab-content space-y-6">
+      <!-- Key Metrics Row -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="metricsGrid">
+        <!-- Filled by JS -->
+      </div>
+
+      <!-- Charts Row -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+          <h3 class="text-lg font-semibold text-gray-900 mb-4">Views Over Time</h3>
+          <div class="chart-container"><canvas id="viewsChart"></canvas></div>
+        </div>
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+          <h3 class="text-lg font-semibold text-gray-900 mb-4">Engagement Rate Trend</h3>
+          <div class="chart-container"><canvas id="engagementChart"></canvas></div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+          <h3 class="text-lg font-semibold text-gray-900 mb-4">Top Performing Videos</h3>
+          <div class="space-y-3" id="topVideosList"></div>
+        </div>
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+          <h3 class="text-lg font-semibold text-gray-900 mb-4">Publishing Day Performance</h3>
+          <div class="chart-container"><canvas id="dayChart"></canvas></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Viral Analysis Tab -->
+    <section id="tab-viral" class="tab-content hidden space-y-6">
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+        <div class="flex items-center justify-between mb-6">
+          <h2 class="text-2xl font-bold text-gray-900">Viral Content Analysis</h2>
+          <div class="flex items-center gap-2 text-sm text-gray-500">
+            <span class="px-2 py-1 bg-yellow-100 text-yellow-800 rounded-full">Viral Score = Views/Day</span>
+          </div>
+        </div>
+        
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+          <div class="bg-gradient-to-br from-yellow-50 to-orange-50 rounded-xl p-5 border border-yellow-100">
+            <p class="text-sm text-gray-500">Highest Viral Score</p>
+            <p class="text-3xl font-bold text-yellow-600" id="maxViralScore">-</p>
+            <p class="text-sm text-gray-500 mt-1" id="maxViralTitle">-</p>
+          </div>
+          <div class="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl p-5 border border-blue-100">
+            <p class="text-sm text-gray-500">Best Performing Tag</p>
+            <p class="text-3xl font-bold text-blue-600" id="bestTag">-</p>
+            <p class="text-sm text-gray-500 mt-1" id="bestTagAvg">- avg views</p>
+          </div>
+          <div class="bg-gradient-to-br from-green-50 to-emerald-50 rounded-xl p-5 border border-green-100">
+            <p class="text-sm text-gray-500">Best Keyword in Titles</p>
+            <p class="text-3xl font-bold text-green-600" id="bestKeyword">-</p>
+            <p class="text-sm text-gray-500 mt-1" id="bestKeywordAvg">- avg views</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="bg-gray-50 rounded-xl p-5">
+            <h3 class="font-semibold text-gray-900 mb-4">Top Viral Videos (Score)</h3>
+            <div class="space-y-3" id="viralRankingList"></div>
+          </div>
+          <div class="bg-gray-50 rounded-xl p-5">
+            <h3 class="font-semibold text-gray-900 mb-4">Top Tags by Average Views</h3>
+            <div class="space-y-3" id="topTagsList"></div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+            <h3 class="text-lg font-semibold text-gray-900 mb-4">Top Keywords in Titles</h3>
+            <div class="chart-container h-64"><canvas id="keywordsChart"></canvas></div>
+          </div>
+          <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+            <h3 class="text-lg font-semibold text-gray-900 mb-4">Tag Performance Distribution</h3>
+            <div class="chart-container h-64"><canvas id="tagsChart"></canvas></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Trending Topics Tab -->
+    <section id="tab-trending" class="tab-content hidden space-y-6">
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+        <h2 class="text-2xl font-bold text-gray-900 mb-6">Trending Topics for Content Ideas</h2>
+        <p class="text-gray-500 mb-6">Real-time trending topics from multiple sources, scored for relevance to your niche.</p>
+        
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="text-left text-gray-500 border-b border-gray-100">
+                <th class="pb-3 px-4 font-medium">Topic</th>
+                <th class="pb-3 px-4 font-medium">Source</th>
+                <th class="pb-3 px-4 font-medium">Relevance</th>
+                <th class="pb-3 px-4 font-medium">Action</th>
+              </tr>
+            </thead>
+            <tbody id="trendingTableBody" class="divide-y divide-gray-100">
+              <!-- Filled by JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- All Videos Tab -->
+    <section id="tab-videos" class="tab-content hidden space-y-6">
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+        <h2 class="text-2xl font-bold text-gray-900 mb-6">All Videos Performance</h2>
+        
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm" id="videosTable">
+            <thead>
+              <tr class="text-left text-gray-500 border-b border-gray-100">
+                <th class="pb-3 px-4 font-medium">Video</th>
+                <th class="pb-3 px-4 font-medium">Date</th>
+                <th class="pb-3 px-4 font-medium text-right">Views</th>
+                <th class="pb-3 px-4 font-medium text-right">Likes</th>
+                <th class="pb-3 px-4 font-medium text-right">Comments</th>
+                <th class="pb-3 px-4 font-medium text-right">Engagement</th>
+                <th class="pb-3 px-4 font-medium text-right">Viral Score</th>
+                <th class="pb-3 px-4 font-medium">Tags</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100" id="videosTableBody">
+              <!-- Filled by JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- A/B Test Insights Tab -->
+    <section id="tab-abtest" class="tab-content hidden space-y-6">
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+        <h2 class="text-2xl font-bold text-gray-900 mb-6">A/B Test Insights</h2>
+        <p class="text-gray-500 mb-6">Compare performance patterns to optimize future Shorts.</p>
+        
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+          <div class="bg-blue-50 rounded-xl p-5 border border-blue-100">
+            <h3 class="font-semibold text-blue-900 mb-3">Hook Type Analysis</h3>
+            <div class="space-y-2" id="hookAnalysis"></div>
+          </div>
+          <div class="bg-purple-50 rounded-xl p-5 border border-purple-100">
+            <h3 class="font-semibold text-purple-900 mb-3">Video Length vs Retention</h3>
+            <div class="chart-container h-48"><canvas id="lengthRetentionChart"></canvas></div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="bg-gray-50 rounded-xl p-5">
+            <h3 class="font-semibold text-gray-900 mb-4">Best Posting Times</h3>
+            <div class="space-y-2" id="postingTimes"></div>
+          </div>
+          <div class="bg-gray-50 rounded-xl p-5">
+            <h3 class="font-semibold text-gray-900 mb-4">Caption Style Impact</h3>
+            <div class="space-y-2" id="captionStyle"></div>
+          </div>
+          <div class="bg-gray-50 rounded-xl p-5">
+            <h3 class="font-semibold text-gray-900 mb-4">Topic Category Performance</h3>
+            <div class="space-y-2" id="topicCategory"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Generated Videos Tab -->
+    <section id="tab-generated" class="tab-content hidden space-y-6">
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+        <div class="flex items-center justify-between mb-6">
+          <div>
+            <h2 class="text-2xl font-bold text-gray-900">Generated Videos</h2>
+            <p class="text-gray-500">Local MP4 files created by the pipeline (dry runs & uploads)</p>
+          </div>
+          <button onclick="loadGeneratedVideos()" class="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition flex items-center gap-2" id="refreshGeneratedBtn">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            Refresh
+          </button>
+        </div>
+
+        <!-- Filter/Info -->
+        <div class="mb-4 flex flex-wrap items-center gap-4 text-sm text-gray-600">
+          <span id="generatedCount" class="font-medium">Loading...</span>
+          <span id="generatedTotalSize" class="text-gray-500"></span>
+        </div>
+
+        <!-- Videos Grid -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4" id="generatedVideosGrid">
+          <!-- Filled by JS -->
+        </div>
+
+        <!-- Empty State -->
+        <div id="generatedEmptyState" class="hidden text-center py-12">
+          <svg class="w-16 h-16 mx-auto text-gray-300 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+          <p class="text-gray-500 text-lg">No generated videos found</p>
+          <p class="text-gray-400 text-sm mt-1">Run a pipeline (dry run or upload) to generate videos</p>
+          <button onclick="document.querySelector('[data-tab=create]').click()" class="mt-4 px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">Create Videos</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Create Videos Tab -->
+    <section id="tab-create" class="tab-content hidden space-y-6">
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+        <div class="flex items-center justify-between mb-6">
+          <div>
+            <h2 class="text-2xl font-bold text-gray-900">Create New Videos</h2>
+            <p class="text-gray-500">Generate YouTube Shorts directly from the dashboard</p>
+          </div>
+          <div class="flex items-center gap-2 text-sm text-gray-500">
+            <span class="px-2 py-1 bg-green-100 text-green-800 rounded-full">Auto-retries on failure</span>
+            <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded-full">Real-time logs</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+          <div class="bg-gray-50 rounded-xl p-5">
+            <label class="block text-sm font-medium text-gray-700 mb-2">Videos to Generate</label>
+            <select id="createCount" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+              <option value="1">1 Video</option>
+              <option value="2">2 Videos</option>
+              <option value="3" selected>3 Videos</option>
+              <option value="4">4 Videos</option>
+              <option value="5">5 Videos</option>
+            </select>
+          </div>
+          <div class="bg-gray-50 rounded-xl p-5 flex items-end">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" id="createUpload" class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+              <span class="text-sm font-medium text-gray-700">Upload to YouTube</span>
+            </label>
+          </div>
+          <div class="bg-gray-50 rounded-xl p-5 flex items-end">
+            <button onclick="startVideoGeneration()" id="createBtn" class="w-full px-6 py-3 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-lg font-medium hover:from-blue-700 hover:to-purple-700 transition flex items-center justify-center gap-2">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+              <span>Generate Videos</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Job Progress -->
+        <div id="jobProgress" class="hidden">
+          <div class="bg-blue-50 rounded-xl p-5 border border-blue-100 mb-4">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-semibold text-blue-900" id="jobTitle">Generating videos...</h3>
+              <span class="px-2 py-1 text-xs rounded-full" id="jobStatusBadge">Queued</span>
+            </div>
+            <div class="w-full bg-blue-100 rounded-full h-3 mb-2">
+              <div id="jobProgressBar" class="bg-blue-600 h-3 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+            <div class="text-sm text-blue-700" id="jobProgressText">Initializing...</div>
+          </div>
+        </div>
+
+        <!-- Live Logs -->
+        <div id="jobLogs" class="hidden">
+          <h3 class="font-semibold text-gray-900 mb-3">Live Logs</h3>
+          <div class="bg-gray-900 rounded-xl p-4 font-mono text-sm text-green-300 max-h-96 overflow-y-auto scrollbar-thin" id="logsContainer">
+            <div class="text-gray-500">Waiting for job to start...</div>
+          </div>
+        </div>
+
+        <!-- Job History -->
+        <div class="mt-6">
+          <h3 class="font-semibold text-gray-900 mb-3">Recent Jobs</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm" id="jobsTable">
+              <thead>
+                <tr class="text-left text-gray-500 border-b border-gray-100">
+                  <th class="pb-3 px-4 font-medium">Job ID</th>
+                  <th class="pb-3 px-4 font-medium">Videos</th>
+                  <th class="pb-3 px-4 font-medium">Mode</th>
+                  <th class="pb-3 px-4 font-medium">Status</th>
+                  <th class="pb-3 px-4 font-medium">Progress</th>
+                  <th class="pb-3 px-4 font-medium">Time</th>
+                  <th class="pb-3 px-4 font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100" id="jobsTableBody">
+                <!-- Filled by JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Video Detail Modal -->
+  <div id="videoModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+      <div class="p-6 border-b border-gray-100 flex items-start justify-between">
+        <div>
+          <h3 class="text-xl font-bold text-gray-900" id="modalTitle"></h3>
+          <p class="text-gray-500 text-sm mt-1" id="modalMeta"></p>
+        </div>
+        <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600 p-2"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>
+      </div>
+      <div class="p-6" id="modalContent">
+        <!-- Filled by JS -->
+      </div>
+    </div>
+  </div>
+
+<script>
+// ============================================================
+// Dashboard State & Configuration
+// ============================================================
+const state = {
+  videos: [],
+  analysis: null,
+  trending: [],
+  charts: {},
+  socket: null,
+};
+
+const COLORS = {
+  primary: '#3b82f6',
+  success: '#22c55e',
+  warning: '#f59e0b',
+  danger: '#ef4444',
+  purple: '#a855f7',
+  pink: '#ec4899',
+  chart: ['#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#a855f7', '#ec4899', '#06b6d4', '#84cc16'],
+};
+
+// ============================================================
+// Utility Functions
+// ============================================================
+function formatNumber(num) {
+  if (num >= 1e6) return (num / 1e6).toFixed(1) + 'M';
+  if (num >= 1e3) return (num / 1e3).toFixed(1) + 'K';
+  return num.toString();
+}
+
+function formatDate(dateStr) {
+  const date = new Date(dateStr);
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function formatDateTime(dateStr) {
+  const date = new Date(dateStr);
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function calculateEngagement(views, likes, comments) {
+  if (!views) return 0;
+  return ((likes + comments) / views * 100).toFixed(2);
+}
+
+function showToast(message, type = 'info') {
+  const container = document.getElementById('toastContainer');
+  const bgColors = { info: 'bg-blue-600', success: 'bg-green-600', error: 'bg-red-600', warning: 'bg-yellow-600' };
+  const icons = { 
+    info: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
+    success: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>',
+    error: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>',
+    warning: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>',
+  };
+  
+  const toast = document.createElement('div');
+  toast.className = `toast flex items-center gap-3 px-4 py-3 rounded-lg text-white shadow-lg min-w-[300px] ${bgColors[type]}`;
+  toast.innerHTML = `${icons[type]}<span>${message}</span>`;
+  container.appendChild(toast);
+  
+  setTimeout(() => {
+    toast.style.animation = 'slideIn 0.3s ease-out reverse';
+    setTimeout(() => toast.remove(), 300);
+  }, 4000);
+}
+
+function setConnectionStatus(connected) {
+  const dot = document.getElementById('statusDot');
+  const text = document.getElementById('statusText');
+  if (connected) {
+    dot.className = 'w-2 h-2 rounded-full bg-green-500';
+    text.textContent = 'Connected';
+  } else {
+    dot.className = 'w-2 h-2 rounded-full bg-red-500';
+    text.textContent = 'Disconnected';
+  }
+}
+
+// ============================================================
+// Tab Navigation
+// ============================================================
+function initTabs() {
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+      
+      btn.classList.add('active');
+      const tabId = `tab-${btn.dataset.tab}`;
+      document.getElementById(tabId).classList.remove('hidden');
+      
+      // Load jobs when Create tab is shown
+      if (btn.dataset.tab === 'create') {
+        loadJobs();
+      }
+      
+      // Load generated videos when Generated Videos tab is shown
+      if (btn.dataset.tab === 'generated') {
+        loadGeneratedVideos();
+      }
+    });
+  });
+}
+
+// ============================================================
+// Data Fetching
+// ============================================================
+async function fetchVideos() {
+  try {
+    const res = await fetch('/api/videos');
+    const data = await res.json();
+    state.videos = data;
+    return data;
+  } catch (err) {
+    showToast('Failed to load videos: ' + err.message, 'error');
+    return [];
+  }
+}
+
+async function fetchAnalysis() {
+  try {
+    const res = await fetch('/api/analysis/viral');
+    const data = await res.json();
+    state.analysis = data;
+    return data;
+  } catch (err) {
+    showToast('Failed to load analysis: ' + err.message, 'error');
+    return null;
+  }
+}
+
+async function fetchTrending() {
+  try {
+    const res = await fetch('/api/trending');
+    const data = await res.json();
+    state.trending = data;
+    return data;
+  } catch (err) {
+    showToast('Failed to load trending: ' + err.message, 'error');
+    return [];
+  }
+}
+
+async function refreshAllData() {
+  const btn = document.getElementById('refreshBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> Refreshing...';
+  
+  try {
+    await fetch('/api/refresh', { method: 'POST' });
+    await loadDashboardData();
+    showToast('Data refreshed successfully', 'success');
+  } catch (err) {
+    showToast('Refresh failed: ' + err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg> Refresh';
+  }
+}
+
+async function loadDashboardData() {
+  const [videos, analysis, trending] = await Promise.all([
+    fetchVideos(),
+    fetchAnalysis(),
+    fetchTrending(),
+  ]);
+  
+  renderOverview(videos, analysis);
+  renderViralAnalysis(analysis);
+  renderTrending(trending);
+  renderVideosTable(videos);
+  renderABTestInsights(videos, analysis);
+}
+
+// ============================================================
+// Render Functions - Overview Tab
+// ============================================================
+function renderOverview(videos, analysis) {
+  const withMetrics = videos.filter(v => v.metrics);
+  const totalViews = withMetrics.reduce((sum, v) => sum + (v.metrics?.views || 0), 0);
+  const totalLikes = withMetrics.reduce((sum, v) => sum + (v.metrics?.likes || 0), 0);
+  const totalComments = withMetrics.reduce((sum, v) => sum + (v.metrics?.comments || 0), 0);
+  const avgEngagement = withMetrics.length ? (totalLikes + totalComments) / totalViews * 100 : 0;
+  
+  const metrics = [
+    { label: 'Total Videos', value: videos.length, icon: '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>', color: 'bg-blue-100 text-blue-600' },
+    { label: 'Total Views', value: formatNumber(totalViews), icon: '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>', color: 'bg-green-100 text-green-600' },
+    { label: 'Avg Views/Video', value: withMetrics.length ? formatNumber(Math.round(totalViews / withMetrics.length)) : '0', icon: '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>', color: 'bg-purple-100 text-purple-600' },
+    { label: 'Avg Engagement', value: avgEngagement.toFixed(2) + '%', icon: '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>', color: 'bg-pink-100 text-pink-600' },
+  ];
+  
+  document.getElementById('metricsGrid').innerHTML = metrics.map(m => `
+    <div class="metric-card bg-white rounded-xl shadow-sm border border-gray-100 p-5">
+      <div class="flex items-center gap-3 mb-2">
+        <div class="p-2 rounded-lg ${m.color}">${m.icon}</div>
+        <span class="text-sm text-gray-500 font-medium">${m.label}</span>
+      </div>
+      <p class="text-3xl font-bold text-gray-900">${m.value}</p>
+    </div>
+  `).join('');
+
+  // Views Chart
+  renderViewsChart(videos);
+  renderEngagementChart(videos);
+  renderTopVideosList(videos);
+  renderDayChart(analysis);
+}
+
+function renderViewsChart(videos) {
+  const withMetrics = videos.filter(v => v.metrics && v.youtube?.snippet?.publishedAt).sort((a, b) => 
+    new Date(a.youtube.snippet.publishedAt) - new Date(b.youtube.snippet.publishedAt)
+  );
+  
+  const labels = withMetrics.map(v => formatDate(v.youtube.snippet.publishedAt));
+  const data = withMetrics.map(v => v.metrics.views);
+  
+  const ctx = document.getElementById('viewsChart').getContext('2d');
+  if (state.charts.views) state.charts.views.destroy();
+  
+  state.charts.views = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Views',
+        data,
+        borderColor: COLORS.primary,
+        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+        fill: true,
+        tension: 0.3,
+        pointRadius: 4,
+        pointHoverRadius: 6,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { beginAtZero: true, grid: { color: '#f1f5f9' } },
+        x: { grid: { display: false } },
+      },
+      interaction: { intersect: false, mode: 'index' },
+    },
+  });
+}
+
+function renderEngagementChart(videos) {
+  const withMetrics = videos.filter(v => v.metrics && v.youtube?.snippet?.publishedAt).sort((a, b) => 
+    new Date(a.youtube.snippet.publishedAt) - new Date(b.youtube.snippet.publishedAt)
+  );
+  
+  const labels = withMetrics.map(v => formatDate(v.youtube.snippet.publishedAt));
+  const engagementData = withMetrics.map(v => calculateEngagement(v.metrics.views, v.metrics.likes, v.metrics.comments));
+  
+  const ctx = document.getElementById('engagementChart').getContext('2d');
+  if (state.charts.engagement) state.charts.engagement.destroy();
+  
+  state.charts.engagement = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Engagement %',
+        data: engagementData,
+        backgroundColor: 'rgba(34, 197, 94, 0.8)',
+        borderColor: COLORS.success,
+        borderWidth: 1,
+        borderRadius: 4,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { beginAtZero: true, grid: { color: '#f1f5f9' } },
+        x: { grid: { display: false } },
+      },
+    },
+  });
+}
+
+function renderTopVideosList(videos) {
+  const withMetrics = videos.filter(v => v.metrics).sort((a, b) => b.metrics.views - a.metrics.views).slice(0, 5);
+  
+  document.getElementById('topVideosList').innerHTML = withMetrics.map((v, i) => `
+    <button onclick="openVideoModal('${v.videoId}')" class="w-full text-left p-3 rounded-lg hover:bg-gray-50 flex items-center gap-3">
+      <span class="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-sm">${i + 1}</span>
+      <div class="flex-1 min-w-0">
+        <p class="font-medium text-gray-900 truncate">${v.title || v.topic}</p>
+        <p class="text-xs text-gray-500">${formatNumber(v.metrics.views)} views • ${calculateEngagement(v.metrics.views, v.metrics.likes, v.metrics.comments)}% engagement</p>
+      </div>
+      <span class="text-sm font-semibold text-gray-900">${formatNumber(v.metrics.views)}</span>
+    </button>
+  `).join('') || '<p class="text-gray-500 text-center py-4">No video data available</p>';
+}
+
+function renderDayChart(analysis) {
+  if (!analysis?.bestDays) return;
+  
+  const labels = analysis.bestDays.map(d => d.day);
+  const data = analysis.bestDays.map(d => d.avgViews);
+  
+  const ctx = document.getElementById('dayChart').getContext('2d');
+  if (state.charts.day) state.charts.day.destroy();
+  
+  state.charts.day = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Avg Views',
+        data,
+        backgroundColor: labels.map((_, i) => i === 0 ? COLORS.warning : COLORS.primary),
+        borderRadius: 4,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { beginAtZero: true, grid: { color: '#f1f5f9' } },
+        x: { grid: { display: false } },
+      },
+    },
+  });
+}
+
+// ============================================================
+// Render Functions - Viral Analysis Tab
+// ============================================================
+function renderViralAnalysis(analysis) {
+  if (!analysis) {
+    document.querySelector('#tab-viral .bg-white').innerHTML += '<p class="text-gray-500 text-center py-8">No analysis data available. Need videos with metrics.</p>';
+    return;
+  }
+  
+  // Summary cards
+  document.getElementById('maxViralScore').textContent = analysis.viralRanking[0]?.viralScore || '-';
+  document.getElementById('maxViralTitle').textContent = analysis.viralRanking[0]?.title || '-';
+  document.getElementById('bestTag').textContent = analysis.topTags[0]?.tag || '-';
+  document.getElementById('bestTagAvg').textContent = analysis.topTags[0] ? formatNumber(analysis.topTags[0].avgViews) + ' avg views' : '-';
+  document.getElementById('bestKeyword').textContent = analysis.topKeywords[0]?.keyword || '-';
+  document.getElementById('bestKeywordAvg').textContent = analysis.topKeywords[0] ? formatNumber(analysis.topKeywords[0].avgViews) + ' avg views' : '-';
+  
+  // Viral ranking list
+  document.getElementById('viralRankingList').innerHTML = analysis.viralRanking.map((v, i) => `
+    <div class="flex items-center gap-3 p-2 rounded-lg ${i < 3 ? 'bg-yellow-50' : 'hover:bg-white'}">
+      <span class="w-6 h-6 rounded-full ${i < 3 ? 'bg-yellow-500 text-white' : 'bg-gray-200 text-gray-600'} flex items-center justify-center text-xs font-bold">${i + 1}</span>
+      <div class="flex-1 min-w-0">
+        <p class="font-medium text-gray-900 truncate">${v.title}</p>
+        <p class="text-xs text-gray-500">${formatNumber(v.views)} views • ${v.daysSincePublish}d ago</p>
+      </div>
+      <span class="viral-badge text-white text-xs font-bold px-2 py-1 rounded">${v.viralScore}/day</span>
+    </div>
+  `).join('');
+  
+  // Top tags list
+  document.getElementById('topTagsList').innerHTML = analysis.topTags.slice(0, 10).map((t, i) => `
+    <div class="flex items-center justify-between p-2 rounded-lg hover:bg-white">
+      <div class="flex items-center gap-2">
+        <span class="text-xs text-gray-500">${i + 1}.</span>
+        <span class="px-2 py-1 bg-blue-100 text-blue-700 rounded text-sm font-medium">#${t.tag}</span>
+      </div>
+      <div class="text-right">
+        <p class="font-semibold text-gray-900">${formatNumber(t.avgViews)} avg</p>
+        <p class="text-xs text-gray-500">${t.count} videos</p>
+      </div>
+    </div>
+  `).join('');
+  
+  // Keywords chart
+  renderKeywordsChart(analysis.topKeywords);
+  renderTagsChart(analysis.topTags);
+}
+
+function renderKeywordsChart(keywords) {
+  const top10 = keywords.slice(0, 10).reverse();
+  const ctx = document.getElementById('keywordsChart').getContext('2d');
+  if (state.charts.keywords) state.charts.keywords.destroy();
+  
+  state.charts.keywords = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: top10.map(k => k.keyword),
+      datasets: [{
+        label: 'Avg Views',
+        data: top10.map(k => k.avgViews),
+        backgroundColor: COLORS.chart.slice(0, 10).map(c => c + 'CC'),
+        borderColor: COLORS.chart.slice(0, 10),
+        borderWidth: 1,
+        borderRadius: 4,
+      }],
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { beginAtZero: true, grid: { color: '#f1f5f9' } },
+        y: { grid: { display: false } },
+      },
+    },
+  });
+}
+
+function renderTagsChart(tags) {
+  const top10 = tags.slice(0, 10);
+  const ctx = document.getElementById('tagsChart').getContext('2d');
+  if (state.charts.tags) state.charts.tags.destroy();
+  
+  state.charts.tags = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: top10.map(t => '#' + t.tag),
+      datasets: [{
+        data: top10.map(t => t.avgViews),
+        backgroundColor: COLORS.chart.slice(0, 10),
+        borderWidth: 0,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { position: 'right', labels: { font: { size: 10 }, boxWidth: 12 } } },
+      cutout: '60%',
+    },
+  });
+}
+
+// ============================================================
+// Render Functions - Trending Tab
+// ============================================================
+function renderTrending(trending) {
+  document.getElementById('trendingTableBody').innerHTML = trending.map(t => `
+    <tr class="hover:bg-gray-50">
+      <td class="px-4 py-3">
+        <p class="font-medium text-gray-900">${t.title}</p>
+      </td>
+      <td class="px-4 py-3">
+        <span class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-xs font-medium">${t.source}</span>
+      </td>
+      <td class="px-4 py-3">
+        <div class="flex items-center gap-2">
+          <div class="w-24 h-2 bg-gray-200 rounded-full overflow-hidden">
+            <div class="h-full bg-blue-500 rounded-full" style="width: ${Math.min(100, t.score * 10)}%"></div>
+          </div>
+          <span class="text-xs text-gray-500">${Math.round(t.score * 10)}%</span>
+        </div>
+      </td>
+      <td class="px-4 py-3">
+        <button onclick="copyToClipboard('${t.title.replace(/'/g, "\\'")}')" class="px-3 py-1 text-xs bg-blue-600 text-white rounded hover:bg-blue-700">Use Topic</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function copyToClipboard(text) {
+  navigator.clipboard.writeText(text);
+  showToast('Copied: ' + text, 'success');
+}
+
+// ============================================================
+// Render Functions - Videos Table Tab
+// ============================================================
+function renderVideosTable(videos) {
+  const withMetrics = videos.filter(v => v.metrics).sort((a, b) => 
+    new Date(b.youtube?.snippet?.publishedAt || 0) - new Date(a.youtube?.snippet?.publishedAt || 0)
+  );
+  
+  document.getElementById('videosTableBody').innerHTML = withMetrics.map(v => {
+    const engagement = calculateEngagement(v.metrics.views, v.metrics.likes, v.metrics.comments);
+    const pubDate = new Date(v.youtube?.snippet?.publishedAt || v.date);
+    const daysSince = Math.max(1, (Date.now() - pubDate) / (1000*60*60*24));
+    const viralScore = Math.round(v.metrics.views / daysSince);
+    const tags = v.youtube?.snippet?.tags?.slice(0, 3).map(t => '#' + t).join(', ') || '-';
+    
+    return `
+      <tr class="video-row" onclick="openVideoModal('${v.videoId}')">
+        <td class="px-4 py-3">
+          <p class="font-medium text-gray-900 truncate max-w-xs" title="${v.title || v.topic}">${v.title || v.topic}</p>
+          <p class="text-xs text-gray-500">${v.videoId}</p>
+        </td>
+        <td class="px-4 py-3 text-gray-500">${formatDateTime(v.youtube?.snippet?.publishedAt || v.date)}</td>
+        <td class="px-4 py-3 text-right font-semibold text-gray-900">${formatNumber(v.metrics.views)}</td>
+        <td class="px-4 py-3 text-right text-gray-600">${formatNumber(v.metrics.likes)}</td>
+        <td class="px-4 py-3 text-right text-gray-600">${formatNumber(v.metrics.comments)}</td>
+        <td class="px-4 py-3 text-right font-medium ${engagement > 5 ? 'text-green-600' : engagement > 2 ? 'text-yellow-600' : 'text-gray-600'}">${engagement}%</td>
+        <td class="px-4 py-3 text-right font-bold text-orange-600">${viralScore}/day</td>
+        <td class="px-4 py-3 text-gray-500 text-xs max-w-xs truncate" title="${tags}">${tags}</td>
+      </tr>
+    `;
+  }).join('') || '<tr><td colspan="8" class="text-center py-8 text-gray-500">No video metrics available</td></tr>';
+}
+
+// ============================================================
+// Render Functions - A/B Test Insights Tab
+// ============================================================
+function renderABTestInsights(videos, analysis) {
+  const withMetrics = videos.filter(v => v.metrics && v.youtube?.snippet?.publishedAt);
+  
+  // Hook type analysis (simplified - based on first words of title)
+  const hookTypes = { 'Question': 0, 'Number/Stat': 0, 'Statement': 0, 'How-to': 0, 'Secret/Reveal': 0 };
+  const hookViews = { 'Question': [], 'Number/Stat': [], 'Statement': [], 'How-to': [], 'Secret/Reveal': [] };
+  
+  for (const v of withMetrics) {
+    const title = (v.title || v.topic || '').toLowerCase();
+    let type = 'Statement';
+    if (title.match(/^(why|what|how|when|where|who|which|can|do|does|is|are)/)) type = 'Question';
+    else if (title.match(/^\d/)) type = 'Number/Stat';
+    else if (title.match(/^(secret|hidden|unknown|revealed|truth|shocking)/)) type = 'Secret/Reveal';
+    else if (title.match(/^(how to|guide|tutorial|steps)/)) type = 'How-to';
+    
+    hookTypes[type]++;
+    hookViews[type].push(v.metrics.views);
+  }
+  
+  document.getElementById('hookAnalysis').innerHTML = Object.entries(hookTypes).map(([type, count]) => {
+    const views = hookViews[type];
+    const avg = views.length ? Math.round(views.reduce((a,b)=>a+b,0)/views.length) : 0;
+    return `
+      <div class="flex items-center justify-between p-2 rounded-lg bg-white">
+        <span class="font-medium text-gray-900">${type}</span>
+        <div class="text-right">
+          <p class="font-semibold text-gray-900">${formatNumber(avg)} avg views</p>
+          <p class="text-xs text-gray-500">${count} videos</p>
+        </div>
+      </div>
+    `;
+  }).join('');
+  
+  // Length vs Retention (simulated based on video duration)
+  renderLengthRetentionChart(withMetrics);
+  
+  // Best posting times
+  const hourPerformance = {};
+  for (const v of withMetrics) {
+    const hour = new Date(v.youtube.snippet.publishedAt).getHours();
+    if (!hourPerformance[hour]) hourPerformance[hour] = [];
+    hourPerformance[hour].push(v.metrics.views);
+  }
+  
+  const bestHours = Object.entries(hourPerformance)
+    .map(([hour, views]) => ({ hour: parseInt(hour), avg: Math.round(views.reduce((a,b)=>a+b,0)/views.length), count: views.length }))
+    .filter(h => h.count >= 1)
+    .sort((a,b) => b.avg - a.avg)
+    .slice(0, 5);
+  
+  document.getElementById('postingTimes').innerHTML = bestHours.map(h => `
+    <div class="flex items-center justify-between p-2 rounded-lg bg-white">
+      <span class="font-medium text-gray-900">${h.hour}:00 - ${h.hour+1}:00</span>
+      <div class="text-right">
+        <p class="font-semibold text-gray-900">${formatNumber(h.avg)} avg views</p>
+        <p class="text-xs text-gray-500">${h.count} videos</p>
+      </div>
+    </div>
+  `).join('');
+  
+  // Caption style (simplified)
+  document.getElementById('captionStyle').innerHTML = `
+    <div class="flex items-center justify-between p-2 rounded-lg bg-white"><span class="font-medium text-gray-900">Short captions (≤5 words)</span><div class="text-right"><p class="font-semibold text-green-600">+12% retention</p><p class="text-xs text-gray-500">Estimated</p></div></div>
+    <div class="flex items-center justify-between p-2 rounded-lg bg-white"><span class="font-medium text-gray-900">Medium captions (6-10 words)</span><div class="text-right"><p class="font-semibold text-gray-900">Baseline</p><p class="text-xs text-gray-500">Standard</p></div></div>
+    <div class="flex items-center justify-between p-2 rounded-lg bg-white"><span class="font-medium text-gray-900">Long captions (>10 words)</span><div class="text-right"><p class="font-semibold text-red-600">-8% retention</p><p class="text-xs text-gray-500">Avoid</p></div></div>
+  `;
+  
+  // Topic category
+  if (analysis?.topKeywords) {
+    document.getElementById('topicCategory').innerHTML = analysis.topKeywords.slice(0, 5).map(k => `
+      <div class="flex items-center justify-between p-2 rounded-lg bg-white">
+        <span class="font-medium text-gray-900">${k.keyword}</span>
+        <div class="text-right">
+          <p class="font-semibold text-gray-900">${formatNumber(k.avgViews)} avg</p>
+          <p class="text-xs text-gray-500">${k.count} videos</p>
+        </div>
+      </div>
+    `).join('');
+  }
+}
+
+function renderLengthRetentionChart(videos) {
+  // Simulate retention based on video duration buckets
+  const buckets = { '<30s': [], '30-45s': [], '45-60s': [] };
+  for (const v of videos) {
+    const dur = v.youtube?.contentDetails?.duration;
+    if (dur) {
+      const match = dur.match(/PT(\d+)M?(\d+)?S/);
+      const seconds = (parseInt(match[1] || 0) * 60) + parseInt(match[2] || 0);
+      if (seconds < 30) buckets['<30s'].push(v.metrics.views);
+      else if (seconds < 45) buckets['30-45s'].push(v.metrics.views);
+      else buckets['45-60s'].push(v.metrics.views);
+    }
+  }
+  
+  const labels = Object.keys(buckets);
+  const avgViews = labels.map(l => buckets[l].length ? Math.round(buckets[l].reduce((a,b)=>a+b,0)/buckets[l].length) : 0);
+  const estimatedRetention = labels.map((l, i) => {
+    // Estimate: shorter videos tend to have higher completion rates
+    const base = [85, 72, 58][i];
+    const views = avgViews[i];
+    return Math.min(95, Math.max(40, base + (views > 10000 ? 5 : views > 5000 ? 2 : 0)));
+  });
+  
+  const ctx = document.getElementById('lengthRetentionChart').getContext('2d');
+  if (state.charts.lengthRetention) state.charts.lengthRetention.destroy();
+  
+  state.charts.lengthRetention = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Estimated Retention %',
+        data: estimatedRetention,
+        backgroundColor: ['#22c55e', '#3b82f6', '#f59e0b'],
+        borderRadius: 4,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { beginAtZero: true, max: 100, grid: { color: '#f1f5f9' } },
+        x: { grid: { display: false } },
+      },
+    },
+  });
+}
+
+// ============================================================
+// Video Detail Modal
+// ============================================================
+async function openVideoModal(videoId) {
+  const video = state.videos.find(v => v.videoId === videoId);
+  if (!video) return;
+  
+  document.getElementById('modalTitle').textContent = video.title || video.topic;
+  document.getElementById('modalMeta').textContent = `ID: ${videoId} • ${formatDateTime(video.youtube?.snippet?.publishedAt || video.date)}`;
+  
+  let analytics = null;
+  if (video.youtube) {
+    try {
+      const res = await fetch(`/api/videos/${videoId}/analytics`);
+      analytics = await res.json();
+    } catch (e) {}
+  }
+  
+  const metrics = video.metrics || { views: 0, likes: 0, comments: 0 };
+  const engagement = calculateEngagement(metrics.views, metrics.likes, metrics.comments);
+  const pubDate = new Date(video.youtube?.snippet?.publishedAt || video.date);
+  const daysSince = Math.max(1, (Date.now() - pubDate) / (1000*60*60*24));
+  const viralScore = Math.round(metrics.views / daysSince);
+  const tags = video.youtube?.snippet?.tags?.map(t => '#' + t).join(' ') || 'No tags';
+  const description = video.youtube?.snippet?.description || 'No description';
+  
+  let retentionHtml = '';
+  if (analytics?.retention?.rows) {
+    retentionHtml = `
+      <h4 class="font-semibold text-gray-900 mb-3">Audience Retention</h4>
+      <div class="h-48"><canvas id="retentionChart"></canvas></div>
+    `;
+  }
+  
+  let trafficHtml = '';
+  if (analytics?.trafficSources?.rows) {
+    const traffic = analytics.trafficSources.rows.slice(0, 5);
+    trafficHtml = `
+      <h4 class="font-semibold text-gray-900 mb-3">Traffic Sources</h4>
+      <div class="space-y-2">
+        ${traffic.map(([source, views]) => `
+          <div class="flex items-center justify-between p-2 rounded-lg bg-gray-50">
+            <span class="text-sm text-gray-700 capitalize">${source.replace(/_/g, ' ')}</span>
+            <span class="font-semibold text-gray-900">${formatNumber(views)}</span>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+  
+  document.getElementById('modalContent').innerHTML = `
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+      <div class="bg-gray-50 rounded-xl p-4 text-center">
+        <p class="text-3xl font-bold text-gray-900">${formatNumber(metrics.views)}</p>
+        <p class="text-xs text-gray-500">Views</p>
+      </div>
+      <div class="bg-gray-50 rounded-xl p-4 text-center">
+        <p class="text-3xl font-bold text-gray-900">${formatNumber(metrics.likes)}</p>
+        <p class="text-xs text-gray-500">Likes</p>
+      </div>
+      <div class="bg-gray-50 rounded-xl p-4 text-center">
+        <p class="text-3xl font-bold text-gray-900">${formatNumber(metrics.comments)}</p>
+        <p class="text-xs text-gray-500">Comments</p>
+      </div>
+      <div class="bg-gray-50 rounded-xl p-4 text-center">
+        <p class="text-3xl font-bold text-orange-600">${viralScore}/day</p>
+        <p class="text-xs text-gray-500">Viral Score</p>
+      </div>
+    </div>
+    
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+      <div>
+        <h4 class="font-semibold text-gray-900 mb-3">Engagement</h4>
+        <div class="space-y-2">
+          <div class="flex items-center justify-between p-2 rounded-lg bg-gray-50">
+            <span class="text-sm text-gray-700">Engagement Rate</span>
+            <span class="font-semibold ${engagement > 5 ? 'text-green-600' : engagement > 2 ? 'text-yellow-600' : 'text-gray-600'}">${engagement}%</span>
+          </div>
+          <div class="flex items-center justify-between p-2 rounded-lg bg-gray-50">
+            <span class="text-sm text-gray-700">Like Rate</span>
+            <span class="font-semibold text-gray-900">${metrics.views ? ((metrics.likes/metrics.views)*100).toFixed(2) : 0}%</span>
+          </div>
+          <div class="flex items-center justify-between p-2 rounded-lg bg-gray-50">
+            <span class="text-sm text-gray-700">Comment Rate</span>
+            <span class="font-semibold text-gray-900">${metrics.views ? ((metrics.comments/metrics.views)*100).toFixed(2) : 0}%</span>
+          </div>
+          <div class="flex items-center justify-between p-2 rounded-lg bg-gray-50">
+            <span class="text-sm text-gray-700">Days Since Publish</span>
+            <span class="font-semibold text-gray-900">${Math.round(daysSince)}</span>
+          </div>
+        </div>
+      </div>
+      <div>
+        <h4 class="font-semibold text-gray-900 mb-3">Tags</h4>
+        <div class="flex flex-wrap gap-2">${tags.split(' ').map(t => `<span class="px-2 py-1 bg-blue-100 text-blue-700 rounded text-xs">${t}</span>`).join('')}</div>
+      </div>
+    </div>
+    
+    <div class="mb-6">
+      <h4 class="font-semibold text-gray-900 mb-3">Description</h4>
+      <p class="text-sm text-gray-600 whitespace-pre-wrap">${description}</p>
+    </div>
+    
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div>${retentionHtml}</div>
+      <div>${trafficHtml}</div>
+    </div>
+  `;
+  
+  document.getElementById('videoModal').classList.remove('hidden');
+  document.getElementById('videoModal').classList.add('flex');
+  
+  // Render retention chart if data exists
+  if (analytics?.retention?.rows) {
+    setTimeout(() => renderRetentionChart(analytics.retention.rows), 100);
+  }
+}
+
+function renderRetentionChart(rows) {
+  // rows: [elapsedVideoTimeRatio, averageViewPercentage]
+  const labels = rows.map(r => Math.round(r[0] * 100) + '%');
+  const data = rows.map(r => Math.round(r[1] * 100));
+  
+  const ctx = document.getElementById('retentionChart').getContext('2d');
+  if (state.charts.retention) state.charts.retention.destroy();
+  
+  state.charts.retention = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Retention %',
+        data,
+        borderColor: COLORS.danger,
+        backgroundColor: 'rgba(239, 68, 68, 0.1)',
+        fill: true,
+        tension: 0.3,
+        pointRadius: 3,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { beginAtZero: true, max: 100, grid: { color: '#f1f5f9' } },
+        x: { grid: { display: false } },
+      },
+    },
+  });
+}
+
+function closeModal() {
+  document.getElementById('videoModal').classList.add('hidden');
+  document.getElementById('videoModal').classList.remove('flex');
+}
+
+// ============================================================
+// Job Management (Create Videos)
+// ============================================================
+let currentJobId = null;
+
+async function startVideoGeneration() {
+  const count = parseInt(document.getElementById('createCount').value) || 1;
+  const upload = document.getElementById('createUpload').checked;
+  
+  const btn = document.getElementById('createBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> Starting...';
+  
+  try {
+    const res = await fetch('/api/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ count, upload }),
+    });
+    const data = await res.json();
+    
+    if (data.jobId) {
+      currentJobId = data.jobId;
+      showJobProgressUI(data.jobId);
+      showToast(`Job started: ${count} video(s)`, 'success');
+    } else {
+      throw new Error('Failed to create job');
+    }
+  } catch (err) {
+    showToast('Failed to start job: ' + err.message, 'error');
+    btn.disabled = false;
+    btn.innerHTML = '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg><span>Generate Videos</span>';
+  }
+}
+
+function showJobProgressUI(jobId) {
+  document.getElementById('jobProgress').classList.remove('hidden');
+  document.getElementById('jobLogs').classList.remove('hidden');
+  document.getElementById('jobTitle').textContent = `Generating ${getJobVideoCount(jobId)} video(s)...`;
+  document.getElementById('jobStatusBadge').textContent = 'Running';
+  document.getElementById('jobStatusBadge').className = 'px-2 py-1 text-xs rounded-full bg-blue-100 text-blue-800';
+  document.getElementById('jobProgressBar').style.width = '0%';
+  document.getElementById('jobProgressText').textContent = 'Initializing...';
+  document.getElementById('logsContainer').innerHTML = '<div class="text-gray-500">Connecting to job logs...</div>';
+  
+  // Load existing logs if any
+  fetch(`/api/generate/${jobId}`)
+    .then(r => r.json())
+    .then(job => {
+      if (job.logs && job.logs.length) {
+        renderJobLogs(job.logs);
+      }
+      updateJobProgressUI(job);
+    });
+}
+
+function getJobVideoCount(jobId) {
+  const job = Array.from(document.querySelectorAll('#jobsTableBody tr'))
+    .find(row => row.dataset.jobId === jobId);
+  return job ? job.dataset.count : '?';
+}
+
+function updateJobProgressUI(job) {
+  if (job.id !== currentJobId) return;
+  
+  const progress = job.progress || 0;
+  document.getElementById('jobProgressBar').style.width = `${progress}%`;
+  document.getElementById('jobProgressText').textContent = `${progress}% complete`;
+  
+  const statusBadge = document.getElementById('jobStatusBadge');
+  if (job.status === 'running') {
+    statusBadge.textContent = 'Running';
+    statusBadge.className = 'px-2 py-1 text-xs rounded-full bg-blue-100 text-blue-800';
+  } else if (job.status === 'completed') {
+    statusBadge.textContent = 'Completed';
+    statusBadge.className = 'px-2 py-1 text-xs rounded-full bg-green-100 text-green-800';
+    document.getElementById('jobProgressBar').style.width = '100%';
+    document.getElementById('jobProgressText').textContent = 'All videos generated!';
+    showToast('Video generation completed!', 'success');
+    loadDashboardData(); // Refresh dashboard
+    setTimeout(() => {
+      document.getElementById('jobProgress').classList.add('hidden');
+      currentJobId = null;
+      resetCreateButton();
+    }, 5000);
+  } else if (job.status === 'failed') {
+    statusBadge.textContent = 'Failed';
+    statusBadge.className = 'px-2 py-1 text-xs rounded-full bg-red-100 text-red-800';
+    document.getElementById('jobProgressText').textContent = `Error: ${job.error || 'Unknown error'}`;
+    showToast('Video generation failed: ' + (job.error || 'Unknown error'), 'error');
+    setTimeout(() => {
+      document.getElementById('jobProgress').classList.add('hidden');
+      currentJobId = null;
+      resetCreateButton();
+    }, 10000);
+  }
+}
+
+function resetCreateButton() {
+  const btn = document.getElementById('createBtn');
+  btn.disabled = false;
+  btn.innerHTML = '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg><span>Generate Videos</span>';
+}
+
+function appendJobLog(jobId, log) {
+  if (jobId !== currentJobId) return;
+  
+  const container = document.getElementById('logsContainer');
+  const time = new Date(log.time).toLocaleTimeString();
+  const levelColors = { info: 'text-green-300', warn: 'text-yellow-300', error: 'text-red-300', success: 'text-green-400' };
+  const color = levelColors[log.level] || 'text-gray-300';
+  
+  const div = document.createElement('div');
+  div.className = `${color} border-l-2 border-gray-700 pl-2 py-0.5`;
+  div.innerHTML = `<span class="text-gray-500 mr-2">[${time}]</span><span class="font-mono">${escapeHtml(log.message)}</span>`;
+  container.appendChild(div);
+  container.scrollTop = container.scrollHeight;
+}
+
+function renderJobLogs(logs) {
+  const container = document.getElementById('logsContainer');
+  container.innerHTML = logs.map(log => {
+    const time = new Date(log.time).toLocaleTimeString();
+    const levelColors = { info: 'text-green-300', warn: 'text-yellow-300', error: 'text-red-300', success: 'text-green-400' };
+    const color = levelColors[log.level] || 'text-gray-300';
+    return `<div class="${color} border-l-2 border-gray-700 pl-2 py-0.5"><span class="text-gray-500 mr-2">[${time}]</span><span class="font-mono">${escapeHtml(log.message)}</span></div>`;
+  }).join('');
+  container.scrollTop = container.scrollHeight;
+}
+
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+async function loadJobs() {
+  try {
+    const res = await fetch('/api/generate');
+    const jobs = await res.json();
+    renderJobsTable(jobs);
+  } catch (err) {
+    console.error('Failed to load jobs:', err);
+  }
+}
+
+function renderJobsTable(jobs) {
+  const tbody = document.getElementById('jobsTableBody');
+  if (!jobs.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="text-center py-8 text-gray-500">No jobs yet</td></tr>';
+    return;
+  }
+  
+  tbody.innerHTML = jobs.map(job => {
+    const statusColors = {
+      queued: 'bg-gray-100 text-gray-700',
+      running: 'bg-blue-100 text-blue-700',
+      completed: 'bg-green-100 text-green-700',
+      failed: 'bg-red-100 text-red-700',
+    };
+    const statusColor = statusColors[job.status] || 'bg-gray-100 text-gray-700';
+    const time = new Date(job.createdAt).toLocaleString();
+    const progress = job.progress !== undefined ? `${job.progress}%` : '-';
+    
+    return `
+      <tr data-job-id="${job.id}" data-count="${job.count}">
+        <td class="px-4 py-3 font-mono text-xs">${job.id.slice(-12)}</td>
+        <td class="px-4 py-3">${job.count}</td>
+        <td class="px-4 py-3">${job.upload ? 'Upload' : 'Dry Run'}</td>
+        <td class="px-4 py-3"><span class="px-2 py-1 rounded-full text-xs font-medium ${statusColor}">${job.status}</span></td>
+        <td class="px-4 py-3">${progress}</td>
+        <td class="px-4 py-3 text-gray-500 text-xs">${time}</td>
+        <td class="px-4 py-3">
+          <button onclick="viewJobLogs('${job.id}')" class="text-xs text-blue-600 hover:text-blue-800 underline">View Logs</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function addJobToTable(job) {
+  loadJobs(); // Simple refresh for now
+}
+
+function updateJobInTable(update) {
+  loadJobs(); // Simple refresh for now
+}
+
+// ============================================================
+// Generated Videos Management
+// ============================================================
+async function loadGeneratedVideos() {
+  const btn = document.getElementById('refreshGeneratedBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> Loading...';
+  }
+  
+  try {
+    const res = await fetch('/api/generated-videos');
+    const videos = await res.json();
+    renderGeneratedVideos(videos);
+    
+    const count = document.getElementById('generatedCount');
+    const totalSize = document.getElementById('generatedTotalSize');
+    if (count) count.textContent = `${videos.length} video${videos.length !== 1 ? 's' : ''} found`;
+    if (totalSize) {
+      const totalMb = videos.reduce((sum, v) => sum + parseFloat(v.sizeMb || 0), 0);
+      totalSize.textContent = `Total: ${totalMb.toFixed(1)} MB`;
+    }
+    
+    showToast(`Found ${videos.length} generated video${videos.length !== 1 ? 's' : ''}`, 'success');
+  } catch (err) {
+    showToast('Failed to load generated videos: ' + err.message, 'error');
+    const grid = document.getElementById('generatedVideosGrid');
+    const empty = document.getElementById('generatedEmptyState');
+    if (grid) grid.innerHTML = '';
+    if (empty) empty.classList.remove('hidden');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg> Refresh';
+    }
+  }
+}
+
+function renderGeneratedVideos(videos) {
+  const grid = document.getElementById('generatedVideosGrid');
+  const empty = document.getElementById('generatedEmptyState');
+  
+  if (!videos || videos.length === 0) {
+    if (grid) grid.innerHTML = '';
+    if (empty) empty.classList.remove('hidden');
+    return;
+  }
+  
+  if (empty) empty.classList.add('hidden');
+  
+  if (grid) {
+    grid.innerHTML = videos.map(v => `
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden hover:shadow-md transition-shadow group" data-video-id="${v.id}">
+        <!-- Video Player -->
+        <div class="relative aspect-video bg-gray-900">
+          <video 
+            class="w-full h-full object-cover" 
+            src="${v.filePath}" 
+            preload="metadata"
+            controls
+            controlsList="nodownload"
+          ></video>
+          <div class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+            <button onclick="playGeneratedVideo('${v.filePath}', '${escapeHtml(v.title)}')" class="px-6 py-3 bg-white/90 text-gray-900 rounded-xl font-medium text-lg shadow-lg hover:bg-white transition transform hover:scale-105">
+              <svg class="w-6 h-6 inline-block mr-2" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              Play
+            </button>
+          </div>
+          <div class="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-2 py-1 rounded">${formatFileSize(v.size)}</div>
+        </div>
+        
+        <!-- Video Info -->
+        <div class="p-4">
+          <h4 class="font-semibold text-gray-900 truncate mb-1" title="${escapeHtml(v.title)}">${escapeHtml(v.title)}</h4>
+          <p class="text-xs text-gray-500 truncate mb-2" title="${escapeHtml(v.topic)}">${escapeHtml(v.topic)}</p>
+          <div class="flex items-center justify-between text-xs text-gray-500">
+            <span>${formatDateTime(v.createdAtISO)}</span>
+            <span>${v.sizeMb} MB</span>
+          </div>
+          <div class="flex items-center gap-2 mt-3">
+            <button onclick="playGeneratedVideo('${v.filePath}', '${escapeHtml(v.title)}')" class="flex-1 px-3 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition text-center">
+              <svg class="w-4 h-4 inline-block mr-1" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              Play
+            </button>
+            <button onclick="downloadGeneratedVideo('${v.filePath}', '${escapeHtml(v.title)}.mp4')" class="px-3 py-2 bg-gray-100 text-gray-700 rounded-lg text-sm hover:bg-gray-200 transition" title="Download">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+            </button>
+            <button onclick="copyVideoUrl('${v.filePath}')" class="px-3 py-2 bg-gray-100 text-gray-700 rounded-lg text-sm hover:bg-gray-200 transition" title="Copy URL">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    `).join('');
+  }
+}
+
+function formatFileSize(bytes) {
+  if (bytes >= 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+  if (bytes >= 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return bytes + ' B';
+}
+
+function playGeneratedVideo(url, title) {
+  // Open in modal with larger player
+  const modal = document.getElementById('videoModal');
+  const modalTitle = document.getElementById('modalTitle');
+  const modalMeta = document.getElementById('modalMeta');
+  const modalContent = document.getElementById('modalContent');
+  
+  modalTitle.textContent = title;
+  modalMeta.textContent = 'Local generated video';
+  
+  modalContent.innerHTML = `
+    <div class="aspect-video bg-gray-900 rounded-xl overflow-hidden">
+      <video class="w-full h-full" src="${url}" controls autoplay></video>
+    </div>
+    <div class="mt-4 flex items-center gap-4">
+      <a href="${url}" target="_blank" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">Open in New Tab</a>
+      <a href="${url}" download="${title}.mp4" class="px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700">Download</a>
+    </div>
+  `;
+  
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+}
+
+function downloadGeneratedVideo(url, filename) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  showToast('Download started', 'success');
+}
+
+function copyVideoUrl(url) {
+  const fullUrl = window.location.origin + url;
+  navigator.clipboard.writeText(fullUrl);
+  showToast('Video URL copied to clipboard', 'success');
+}
+
+function viewJobLogs(jobId) {
+  fetch(`/api/generate/${jobId}`)
+    .then(r => r.json())
+    .then(job => {
+      if (job.logs) {
+        renderJobLogs(job.logs);
+        showJobProgressUI(jobId);
+        currentJobId = jobId;
+        updateJobProgressUI(job);
+      }
+    });
+}
+
+// ============================================================
+// Socket.IO Real-time Updates
+// ============================================================
+function initSocket() {
+  state.socket = io();
+  
+  state.socket.on('connect', () => {
+    setConnectionStatus(true);
+    showToast('Real-time updates connected', 'success');
+  });
+  
+  state.socket.on('disconnect', () => {
+    setConnectionStatus(false);
+    showToast('Connection lost. Retrying...', 'warning');
+  });
+  
+  state.socket.on('data-updated', (data) => {
+    state.videos = data.videos;
+    state.analysis = data.analysis;
+    renderOverview(state.videos, state.analysis);
+    renderViralAnalysis(state.analysis);
+    renderVideosTable(state.videos);
+    renderABTestInsights(state.videos, state.analysis);
+    showToast('Dashboard updated with latest data', 'info');
+  });
+  
+  // Job event handlers
+  state.socket.on('job-created', (job) => {
+    addJobToTable(job);
+    if (document.getElementById('tab-create').classList.contains('hidden') === false) {
+      loadJobs();
+    }
+  });
+  
+  state.socket.on('job-status', (update) => {
+    updateJobInTable(update);
+    updateJobProgressUI(update);
+  });
+  
+  state.socket.on('job-log', (data) => {
+    appendJobLog(data.jobId, data.log);
+  });
+}
+
+// ============================================================
+// Initialize
+// ============================================================
+document.addEventListener('DOMContentLoaded', async () => {
+  initTabs();
+  initSocket();
+  await loadDashboardData();
+  
+  // Auto-refresh every 5 minutes
+  setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      loadDashboardData();
+    }
+  }, 5 * 60 * 1000);
+  
+  // Close modal on backdrop click
+  document.getElementById('videoModal').addEventListener('click', (e) => {
+    if (e.target === document.getElementById('videoModal')) closeModal();
+  });
+  
+  // Keyboard shortcuts
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeModal();
+    if (e.key === 'r' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      refreshAllData();
+    }
+  });
+});
+</script>
+</body>
+</html>

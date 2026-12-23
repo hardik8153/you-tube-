@@ -1,0 +1,36 @@
+{
+  "name": "yt-shorts-automation",
+  "version": "1.0.0",
+  "description": "Daily YouTube Shorts pipeline: RSS topic -> Gemini script -> free TTS -> FFmpeg render -> YouTube upload",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "start:3": "node src/index.js --count=3",
+    "start:5": "node src/index.js --count=5",
+    "auth": "node scripts/get-token.js",
+    "test-render": "node src/index.js --dry-run",
+    "test-render:3": "node src/index.js --dry-run --count=3",
+    "dashboard": "node src/dashboard/server.js",
+    "dev": "concurrently \"npm:start\" \"npm:dashboard\""
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "chart.js": "^4.6.3",
+    "cors": "^2.8.6",
+    "date-fns": "^4.4.0",
+    "dotenv": "^16.4.5",
+    "express": "^5.3.0",
+    "fast-xml-parser": "^4.5.0",
+    "googleapis": "^144.0.0",
+    "msedge-tts": "^2.0.0",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}
