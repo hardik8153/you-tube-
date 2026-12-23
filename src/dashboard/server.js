@@ -22,6 +22,22 @@ const app = express();
 const httpServer = createServer(app);
 const io = new Server(httpServer, { cors: { origin: '*' } });
 
+// Optional password (HTTP Basic auth). Set DASHBOARD_PASSWORD whenever the dashboard is reachable
+// by others: it can start uploads to your YouTube channel.
+const PASSWORD = process.env.DASHBOARD_PASSWORD;
+const authorized = (req) => {
+  if (!PASSWORD) return true;
+  const encoded = (req.headers.authorization || '').replace(/^Basic /, '');
+  const decoded = Buffer.from(encoded, 'base64').toString();
+  return decoded.slice(decoded.indexOf(':') + 1) === PASSWORD;
+};
+app.use((req, res, next) => {
+  if (authorized(req)) return next();
+  res.set('WWW-Authenticate', 'Basic realm="Dashboard"').status(401).send('Password required');
+});
+// Socket.IO requests bypass Express, so check them separately.
+io.engine.opts.allowRequest = (req, done) => done(null, authorized(req));
+
 app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, '../public')));
