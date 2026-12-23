@@ -246,7 +246,8 @@ export async function renderVideo({ audioFile, audioDuration, captionLines, titl
     `[bg0]drawbox=x=0:y=0:w=iw:h=ih:color=black@0.25:t=fill[bg1]`,
     `[1:v]format=yuva420p[bar]`,
     `[bg1][bar]overlay=x='-w+w*t/${dur}':y=96:eval=frame:shortest=1[bg2]`,
-    `[bg2]subtitles=filename=${assRel}:fontsdir=${fontsRel},format=yuv420p[v]`,
+    // `ass` rather than `subtitles`: only it can force complex shaping, which Hindi/Gujarati vowel signs need.
+    `[bg2]ass=filename=${assRel}:fontsdir=${fontsRel}:shaping=complex,format=yuv420p[v]`,
     audioFilter,
   ].join(';');
 
